@@ -15,5 +15,6 @@ describe('renderAnswer', () => {
 
   it('lists unique cited passage numbers', () => {
     expect(citedNumbers('a [1] b [3][1]')).toEqual([1, 3])
+    expect(citedNumbers('fee 【2】 and 【4†source】')).toEqual([2, 4])
   })
 })

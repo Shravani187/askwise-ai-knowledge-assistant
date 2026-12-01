@@ -21,4 +21,4 @@ export function renderAnswer(text) {
   return out.join('')
 }
 
-export const citedNumbers = (text) => [...new Set([...String(text).matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])))]
+export const citedNumbers = (text) => [...new Set([...normalise(text).matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])))]
