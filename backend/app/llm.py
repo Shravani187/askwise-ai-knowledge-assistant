@@ -1,5 +1,6 @@
 """LLM access through any OpenAI-compatible API (Groq, Gemini, OpenRouter, or a keyless free endpoint)."""
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from langchain_openai import ChatOpenAI
 
 from .config import settings
 
+log = logging.getLogger("llm")
 PROMPTS = Path(__file__).parent / "prompts"
 
 
@@ -34,7 +36,13 @@ def get_chat(temperature: float = 0.2, model: str | None = None):
 
 
 def ask(system: str, user: str, temperature: float = 0.1) -> str:
-    return get_chat(temperature).invoke([SystemMessage(system), HumanMessage(user)]).content.strip()
+    try:
+        return get_chat(temperature).invoke([SystemMessage(system), HumanMessage(user)]).content.strip()
+    except LLMUnavailable:
+        raise
+    except Exception as e:  # callers fall back gracefully; log so failures are visible in the host's logs
+        log.warning("LLM call failed: %s: %s", type(e).__name__, str(e)[:300])
+        raise
 
 
 def ask_json(system: str, user: str):
