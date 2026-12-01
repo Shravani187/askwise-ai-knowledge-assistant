@@ -2,8 +2,11 @@
 export const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
+// Some models cite as 【1】 or 【1†source】 instead of [1]
+const normalise = (t) => String(t).replace(/【(\d{1,2})[^】]*】/g, '[$1]')
+
 export function renderAnswer(text) {
-  const lines = escapeHtml(text).split('\n')
+  const lines = escapeHtml(normalise(text)).split('\n')
   const out = []
   let list = false
   for (const raw of lines) {
