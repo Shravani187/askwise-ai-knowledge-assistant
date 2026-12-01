@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI
 from .config import settings
 
 log = logging.getLogger("llm")
+last_error: str | None = None  # surfaced by /api/health to debug provider issues (never contains the key)
 PROMPTS = Path(__file__).parent / "prompts"
 
 
@@ -41,7 +42,9 @@ def ask(system: str, user: str, temperature: float = 0.1) -> str:
     except LLMUnavailable:
         raise
     except Exception as e:  # callers fall back gracefully; log so failures are visible in the host's logs
-        log.warning("LLM call failed: %s: %s", type(e).__name__, str(e)[:300])
+        global last_error
+        last_error = f"{type(e).__name__}: {str(e)[:200]}"
+        log.warning("LLM call failed: %s", last_error)
         raise
 
 
