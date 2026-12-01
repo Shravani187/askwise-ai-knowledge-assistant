@@ -1,0 +1,54 @@
+@use 'tokens' as *;
+@use 'base';
+@use 'chat';
+
+.auth {
+  min-height: 100vh; display: grid; place-content: center; gap: 1.5rem; justify-items: center; padding: 1rem;
+  background: radial-gradient(50% 50% at 50% 30%, rgba(45, 212, 191, 0.1), transparent), $bg;
+  &[hidden] { display: none; }
+}
+.auth-card {
+  width: min(420px, 92vw); padding: 1.8rem; border-radius: 18px; background: $surface; border: 1px solid $line;
+  form { display: grid; gap: 0.9rem; margin-top: 1rem; }
+  [hidden] { display: none; }
+}
+.tabs {
+  display: grid; grid-template-columns: 1fr 1fr; background: $bg; border-radius: 999px; padding: 4px;
+  button { border: 0; background: none; color: $muted; padding: 0.55rem; border-radius: 999px; cursor: pointer; font: 600 0.9rem $font;
+    &[aria-selected='true'] { background: $surface-2; color: $text; } }
+}
+.shell {
+  display: grid; grid-template-columns: 240px 1fr; min-height: 100vh;
+  &[hidden] { display: none; }
+  @include bp(800px) { grid-template-columns: 1fr; }
+}
+.side {
+  padding: 1.4rem; border-right: 1px solid $line; background: $surface; display: flex; flex-direction: column; gap: 1rem;
+  nav { display: grid; gap: 0.25rem; @include bp(800px) { grid-auto-flow: column; overflow-x: auto; } }
+  nav button { text-align: left; border: 0; background: none; color: $muted; padding: 0.6rem 0.8rem; border-radius: 10px; cursor: pointer; font: 500 0.95rem $font; white-space: nowrap;
+    &:hover { color: $text; }
+    &[aria-current='page'] { background: rgba(45, 212, 191, 0.12); color: $teal; } }
+  .logout { margin-top: auto; text-align: left; }
+}
+.ws-name { color: $muted; font-size: 0.85rem; margin: 0; }
+.main { padding: clamp(1rem, 3vw, 2.5rem); max-width: 1100px; width: 100%; h1 { font-size: 1.6rem; } }
+.stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 2rem;
+  .stat { padding: 1.1rem; border: 1px solid $line; border-radius: $radius; background: $surface;
+    b { display: block; font-size: 1.8rem; } span { color: $muted; font-size: 0.85rem; } }
+}
+.drop {
+  display: grid; place-items: center; text-align: center; padding: 2.2rem; border: 2px dashed $line; border-radius: $radius; cursor: pointer; transition: 0.2s;
+  strong { color: $text; }
+  &:hover, &.over { border-color: $teal; background: rgba(45, 212, 191, 0.06); }
+}
+.table {
+  width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.92rem;
+  th, td { text-align: left; padding: 0.75rem 0.6rem; border-bottom: 1px solid $line; }
+  th { color: $muted; font-weight: 600; }
+  .empty { color: $muted; text-align: center; padding: 2rem; }
+}
+[data-panel][hidden] { display: none; }
+.test-chat { height: 600px; max-width: 720px; }
+.code { background: $surface; border: 1px solid $line; border-radius: $radius; padding: 1rem; overflow-x: auto; code { background: none; } }
+.settings { display: grid; gap: 1rem; max-width: 640px; }

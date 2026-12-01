@@ -1,0 +1,51 @@
+@use 'tokens' as *;
+
+.aw-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; background: $surface; border: 1px solid $line; border-radius: 18px; overflow: hidden; font-family: $font; color: $text; }
+.aw-head {
+  display: flex; gap: 0.7rem; align-items: center; padding: 0.9rem 1.1rem; border-bottom: 1px solid $line;
+  background: linear-gradient(180deg, rgba(45, 212, 191, 0.08), transparent);
+  small { display: block; color: $muted; font-size: 0.75rem; }
+}
+.aw-dot { width: 10px; height: 10px; border-radius: 50%; background: $ok; box-shadow: 0 0 10px $ok; flex: none; }
+.aw-log { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: 0.7rem; }
+.aw-msg {
+  max-width: 88%; padding: 0.7rem 0.95rem; border-radius: 16px; font-size: 0.95rem; line-height: 1.5; animation: aw-in 0.3s ease-out;
+  p { margin: 0 0 0.4rem; &:last-child { margin: 0; } }
+  ul { margin: 0.2rem 0 0.4rem; padding-left: 1.1rem; }
+}
+.aw-user { align-self: flex-end; background: rgba(56, 189, 248, 0.16); border-bottom-right-radius: 4px; }
+.aw-bot { align-self: flex-start; background: $surface-2; border: 1px solid $line; border-bottom-left-radius: 4px; }
+.cite { display: inline-grid; place-items: center; min-width: 1.2em; height: 1.2em; margin: 0 1px; border-radius: 4px; background: rgba(45, 212, 191, 0.18); color: $teal; font-size: 0.7em; font-weight: 700; vertical-align: super; }
+.aw-sources {
+  margin-top: 0.5rem; font-size: 0.8rem; color: $muted;
+  summary { cursor: pointer; color: $teal; }
+  ol { margin: 0.4rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+  b { display: block; color: $text; font-weight: 600; }
+}
+.aw-typing {
+  display: inline-flex; gap: 4px;
+  i { width: 7px; height: 7px; border-radius: 50%; background: $muted; animation: aw-blink 1.2s infinite;
+    &:nth-child(2) { animation-delay: 0.2s; } &:nth-child(3) { animation-delay: 0.4s; } }
+}
+.aw-suggest {
+  display: flex; flex-wrap: wrap; gap: 0.45rem; padding: 0 1rem 0.7rem;
+  button { border: 1px solid $line; background: transparent; color: $text; border-radius: 999px; padding: 0.4rem 0.8rem; font: 0.82rem $font; cursor: pointer;
+    &:hover { border-color: $teal; color: $teal; } }
+}
+.aw-form {
+  display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid $line;
+  input { flex: 1; border-radius: 999px; padding: 0.7rem 1rem; }
+  button { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: $grad; color: #04121a; font-size: 1rem; cursor: pointer; &:disabled { opacity: 0.5; } }
+}
+.aw-book {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.6rem;
+  label { font-size: 0.78rem; }
+  input, select { padding: 0.5rem 0.6rem; font-size: 0.85rem; }
+  button { grid-column: 1 / -1; border: 0; border-radius: 10px; padding: 0.65rem; background: $grad; font-weight: 700; cursor: pointer; }
+  .aw-err { grid-column: 1 / -1; }
+}
+.aw-ok { color: $ok; font-weight: 600; }
+.aw-err { color: $danger; }
+
+@keyframes aw-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes aw-blink { 50% { opacity: 0.25; } }

@@ -1,0 +1,16 @@
+fastapi==0.115.*
+uvicorn[standard]==0.32.*
+python-multipart
+pydantic-settings
+sqlalchemy==2.0.*
+qdrant-client==1.12.*
+fastembed==0.4.*
+langgraph==0.2.*
+langchain-core==0.3.*
+langchain-openai==0.2.*
+langchain-text-splitters==0.3.*
+pypdf
+pyjwt
+httpx
+pytest
+email-validator

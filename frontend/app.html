@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Askwise dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%232dd4bf'/></svg>">
+  <script type="module" src="/src/dashboard.js"></script>
+</head>
+<body class="dash">
+  <section class="auth" id="auth" hidden>
+    <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Askwise</a>
+    <div class="auth-card">
+      <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="login">Log in</button><button role="tab" aria-selected="false" data-tab="register">Create workspace</button></div>
+      <form id="auth-form">
+        <label data-only="register">Business name<input name="name" minlength="2" maxlength="80" autocomplete="organization"></label>
+        <label>Email<input name="email" type="email" required autocomplete="email"></label>
+        <label>Password<input name="password" type="password" required minlength="8" autocomplete="current-password"></label>
+        <button class="btn" type="submit">Log in</button>
+        <p class="err" role="alert"></p>
+        <p class="small">Just looking? Use the demo: <button type="button" class="link" id="use-demo">demo@askwise.app / demo1234</button></p>
+      </form>
+    </div>
+  </section>
+
+  <div class="shell" id="shell" hidden>
+    <aside class="side">
+      <a class="brand" href="/"><span class="logo" aria-hidden="true"></span>Askwise</a>
+      <p class="ws-name" id="ws-name"></p>
+      <nav aria-label="Dashboard">
+        <button data-view="docs" aria-current="page">Documents</button>
+        <button data-view="test">Test assistant</button>
+        <button data-view="bookings">Bookings</button>
+        <button data-view="embed">Embed</button>
+        <button data-view="settings">Settings</button>
+      </nav>
+      <button class="link logout" id="logout">Log out</button>
+    </aside>
+    <main class="main">
+      <div class="stats" id="stats"></div>
+
+      <section data-panel="docs">
+        <h1>Knowledge base</h1>
+        <label class="drop" id="drop"><input type="file" id="file" accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp" multiple hidden>
+          <strong>Drop files here or click to upload</strong><span>PDF, Markdown, text or CSV · up to 2 MB each</span></label>
+        <p class="err" id="doc-err" role="alert"></p>
+        <table class="table"><thead><tr><th>File</th><th>Type</th><th>Passages</th><th>Added</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="docs"></tbody></table>
+      </section>
+
+      <section data-panel="test" hidden><h1>Test your assistant</h1><div class="test-chat" id="test-chat"></div></section>
+
+      <section data-panel="bookings" hidden>
+        <h1>Bookings</h1>
+        <table class="table"><thead><tr><th>When</th><th>Service</th><th>Name</th><th>Contact</th></tr></thead><tbody id="bookings"></tbody></table>
+      </section>
+
+      <section data-panel="embed" hidden>
+        <h1>Add it to your website</h1>
+        <p>Paste this before <code>&lt;/body&gt;</code>. The widget loads in its own isolated container, so it won't clash with your site's styles.</p>
+        <pre class="code"><code id="snippet"></code></pre>
+        <button class="btn btn-sm" id="copy">Copy snippet</button>
+        <p class="small">Public chat link: <a id="public-link" target="_blank" rel="noopener"></a></p>
+      </section>
+
+      <section data-panel="settings" hidden>
+        <h1>Assistant settings</h1>
+        <form id="settings" class="settings">
+          <label>Business name<input name="name" required minlength="2" maxlength="80"></label>
+          <label>Greeting<input name="greeting" maxlength="300"></label>
+          <label>Notes for the assistant <small>(tone, opening hours, what to escalate)</small><textarea name="profile" rows="6" maxlength="2000"></textarea></label>
+          <button class="btn">Save</button><p class="ok" role="status"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
