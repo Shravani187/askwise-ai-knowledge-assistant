@@ -1,0 +1,14 @@
+# One-click deploy: https://render.com/deploy?repo=https://github.com/Shravani187/askwise-ai-knowledge-assistant
+services:
+  - type: web
+    name: askwise-ai-knowledge-assistant
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LLM_API_KEY
+        sync: false   # paste a free Groq API key in the Render dashboard
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
