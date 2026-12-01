@@ -142,3 +142,15 @@ def test_demo_workspace_is_read_only(client):
     assert client.get("/api/documents", headers=h).status_code == 200
     assert client.post("/api/documents", headers=h, files={"file": ("a.txt", b"hello", "text/plain")}).status_code == 403
     assert client.delete("/api/documents/1", headers=h).status_code == 403
+
+
+def test_retired_model_falls_back_to_an_available_one(monkeypatch):
+    import httpx
+    from app import llm
+    class R:
+        def json(self):
+            return {"data": [{"id": "whisper-large-v3"}, {"id": "openai/gpt-oss-120b"}, {"id": "llama-guard-4"}]}
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: R())
+    llm.model_name.cache_clear()
+    assert llm.model_name() == "openai/gpt-oss-120b"
+    llm.model_name.cache_clear()
