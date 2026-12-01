@@ -2,7 +2,7 @@
 
 **Upload price lists, policies and FAQs. Askwise answers customers on your website with a cited source for every fact, says "I'm not sure" instead of guessing, and books appointments.**
 
-**Live demo:** LIVE_URL · **Demo dashboard:** LIVE_URL/app.html (`demo@askwise.app` / `demo1234`, read-only) · **[Demo video](docs/askwise-demo.mp4)**
+**Live demo:** https://askwise-ai-knowledge-assistant.onrender.com · **Demo dashboard:** https://askwise-ai-knowledge-assistant.onrender.com/app.html (`demo@askwise.app` / `demo1234`, read-only) · **[Demo video](docs/askwise-demo.mp4)**
 
 ![Askwise landing page with the 3D knowledge orb](docs/screens/01-landing.png)
 
@@ -93,6 +93,7 @@ Tests: `cd backend && pytest -q`, `python -m evals.retrieval_eval`, and `cd fron
 
 The `Dockerfile` builds the frontend and serves everything from one container on port 7860 (or `$PORT`).
 
+- **Live:** https://askwise-ai-knowledge-assistant.onrender.com (Render free tier, so the first request after idle takes about 50 s)
 - **Hugging Face Spaces:** create a Docker Space, push this repo, and add `LLM_API_KEY` and `JWT_SECRET` as secrets.
 - **Render:** create a new Web Service from this repo and choose the Docker runtime.
 
