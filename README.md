@@ -2,7 +2,7 @@
 
 **Upload price lists, policies and FAQs. Askwise answers customers on your website with a cited source for every fact, says "I'm not sure" instead of guessing, and books appointments.**
 
-**Live demo:** LIVE_URL · **Demo dashboard:** LIVE_URL/app.html (`demo@askwise.app` / `demo1234`, read-only)
+**Live demo:** LIVE_URL · **Demo dashboard:** LIVE_URL/app.html (`demo@askwise.app` / `demo1234`, read-only) · **[Demo video](docs/askwise-demo.mp4)**
 
 ![Askwise landing page with the 3D knowledge orb](docs/screens/01-landing.png)
 
