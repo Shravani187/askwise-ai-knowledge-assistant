@@ -51,6 +51,15 @@ def default_rules(sys, user, messages):
     return "Hello!"
 
 
+@pytest.fixture(autouse=True)
+def fresh_router(monkeypatch):
+    """Each test starts with an empty response cache and router state; capability probes are stubbed."""
+    llm.cache.data.clear()
+    llm.cache.hits = llm.cache.misses = 0
+    llm.router.state.clear()
+    monkeypatch.setattr(llm.router, "probe", lambda m, need: True)
+
+
 @pytest.fixture
 def fake_llm(monkeypatch):
     def use(rules=default_rules):

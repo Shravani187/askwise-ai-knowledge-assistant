@@ -38,6 +38,11 @@ HI_WORDS = re.compile(r"^\s*(hi|hello|hey|thanks|thank you|ok|okay|good (morning
 
 
 def route(s: State) -> State:
+    # Skip the model when keywords already make the route obvious (saves a call per greeting/booking message)
+    if HI_WORDS.match(s["question"]):
+        return {"route": "chitchat", "attempts": 0}
+    if BOOK_WORDS.search(s["question"]) and not re.search(r"(price|cost|how much|fee)", s["question"], re.I):
+        return {"route": "booking", "attempts": 0}
     try:
         r = llm.ask_json(llm.prompt("route"), f"Conversation:\n{s['memory']}\n\nLatest message: {s['question']}")["route"]
         if r not in ("question", "booking", "chitchat"):
@@ -49,6 +54,8 @@ def route(s: State) -> State:
 
 def rewrite(s: State) -> State:
     extra = "Make it broader and use synonyms; the previous query found nothing." if s.get("attempts") else ""
+    if not s["memory"] and not s.get("query"):  # first message with no history is already standalone: no rewrite call needed
+        return {"query": s["question"], "attempts": 0}
     try:
         q = llm.ask(llm.prompt("rewrite", extra=extra), f"Conversation:\n{s['memory']}\n\nLatest message: {s['question']}")
         q = q.strip().strip('"')[:300] or s["question"]
@@ -113,7 +120,7 @@ def generate(s: State) -> State:
     ws = s["workspace"]
     sys = llm.prompt("answer", business=ws.name, profile=ws.profile or "-", memory=s["memory"] or "-", passages=_passages(s["docs"]))
     try:
-        answer = llm.ask(sys, s["question"], 0.2)
+        answer = llm.ask(sys, s["question"], 0.2, tier="heavy")
     except Exception:
         return excerpts(s)
     return {"answer": answer, "citations": _citations(s["docs"]), "mode": "answer"}
@@ -150,9 +157,8 @@ def booking_agent(s: State) -> State:
     msgs = [SystemMessage(llm.prompt("booking", business=ws.name, today=f"{date.today():%A %Y-%m-%d}", profile=ws.profile or "-", memory=s["memory"] or "-")),
             HumanMessage(s["question"])]
     try:
-        model = llm.get_chat(0).bind_tools(list(tools.values()))
         for _ in range(5):
-            reply: AIMessage = model.invoke(msgs)
+            reply: AIMessage = llm.invoke_tools(msgs, list(tools.values()))  # routed to a model verified for tool calls
             msgs.append(reply)
             if not reply.tool_calls:
                 break

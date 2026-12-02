@@ -101,7 +101,7 @@ def ws_json(ws: Workspace):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "llm_error": llm.last_error, "llm": llm.model_name() if llm.configured() else None, "vector_store": "qdrant-cloud" if settings.qdrant_url else "qdrant-local"}
+    return {"ok": True, "llm_error": llm.last_error, "llm": llm.status() if llm.configured() else None, "vector_store": "qdrant-cloud" if settings.qdrant_url else "qdrant-local"}
 
 
 @app.post("/api/auth/register")

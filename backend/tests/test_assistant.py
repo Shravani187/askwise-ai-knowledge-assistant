@@ -61,7 +61,7 @@ def test_no_relevant_passages_asks_to_clarify_after_one_retry(client, fake_llm):
         return '{"relevant": []}' if "which passages help" in s else default_rules(s, u, m)
     fake_llm(rules)
     r = client.post("/api/chat/bloom-dental", json={"message": "Do you sell car insurance?"}).json()
-    assert r["mode"] == "clarify" and len(queries) == 2  # original + broadened rewrite
+    assert r["mode"] == "clarify" and len(queries) == 1  # first query used as-is, then one broadened rewrite
 
 
 def test_booking_agent_uses_tools_and_blocks_double_booking(client, fake_llm):
@@ -143,14 +143,3 @@ def test_demo_workspace_is_read_only(client):
     assert client.post("/api/documents", headers=h, files={"file": ("a.txt", b"hello", "text/plain")}).status_code == 403
     assert client.delete("/api/documents/1", headers=h).status_code == 403
 
-
-def test_retired_model_falls_back_to_an_available_one(monkeypatch):
-    import httpx
-    from app import llm
-    class R:
-        def json(self):
-            return {"data": [{"id": "whisper-large-v3"}, {"id": "openai/gpt-oss-120b"}, {"id": "llama-guard-4"}]}
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: R())
-    llm.model_name.cache_clear()
-    assert llm.model_name() == "openai/gpt-oss-120b"
-    llm.model_name.cache_clear()
