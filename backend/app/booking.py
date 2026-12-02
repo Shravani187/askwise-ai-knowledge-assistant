@@ -294,8 +294,9 @@ def reschedule_booking(
     new_start: datetime,
     now: datetime | None = None,
 ) -> Booking:
-    """Reschedule atomically: validate new slot, cancel old, create new (A13, A36).
+    """Reschedule a booking in-place: validate new slot, update start, keep same reference (A13, A36).
 
+    The existing booking record is updated — same id, same BK-reference, status → "rescheduled".
     If the new slot is unavailable, raises ValueError without touching the original booking.
     """
     old = db.get(Booking, booking_id)
@@ -307,24 +308,56 @@ def reschedule_booking(
     ws = db.get(Workspace, workspace_id)
     now = now or _now_local(ws)
 
-    # Validate new slot (this raises if invalid)
     new_start = new_start.replace(tzinfo=None, second=0, microsecond=0)
 
-    # Temporarily cancel old booking so the slot validator won't count it as taken
-    old_status = old.status
-    old.status = "cancelled"
-    db.commit()
-    try:
-        new_b = book(db, workspace_id, old.name, old.contact, old.service, new_start, now)
-    except Exception:
-        # Restore old booking if new one fails
-        old.status = old_status
-        db.commit()
-        raise
+    # Validate: same rules as book(), but skip the old slot's taken-check
+    if new_start <= now:
+        raise ValueError(f"{new_start:%A %d %b %Y at %H:%M} is in the past.")
 
+    day = new_start.date()
+    if day.isoformat() in _ws_holidays(ws):
+        raise ValueError(f"{new_start:%A %d %b %Y} is a holiday. We're closed that day.")
+
+    dow_key = _DOW[day.weekday()]
+    hours = _ws_hours(ws)
+    day_hours = hours.get(dow_key)
+    if not day_hours:
+        raise ValueError(f"We're closed on {new_start:%A}s.")
+
+    open_h, open_m = _parse_time(day_hours["open"])
+    close_h, close_m = _parse_time(day_hours["close"])
+    open_dt = datetime(day.year, day.month, day.day, open_h, open_m)
+    close_dt = datetime(day.year, day.month, day.day, close_h, close_m)
+
+    duration = _service_duration(ws, old.service)
+    if new_start < open_dt:
+        raise ValueError(f"We open at {day_hours['open']} on {new_start:%A}s.")
+    if new_start + timedelta(minutes=duration) > close_dt:
+        raise ValueError(
+            f"A {duration}-minute appointment at {new_start:%H:%M} would run past closing time {day_hours['close']}."
+        )
+
+    # Check the new slot is free (excluding the booking being rescheduled)
+    day_start = datetime(day.year, day.month, day.day, 0, 0, 0)
+    day_end = datetime(day.year, day.month, day.day, 23, 59, 59)
+    conflict = db.scalars(
+        select(Booking).where(
+            Booking.workspace_id == workspace_id,
+            Booking.start == new_start,
+            Booking.status != "cancelled",
+            Booking.id != booking_id,
+        )
+    ).first()
+    if conflict:
+        raise ValueError(
+            f"{new_start:%A %d %b at %H:%M} is already taken. Please choose another time."
+        )
+
+    # Update in-place — keep same id and reference
+    old.start = new_start
     old.status = "rescheduled"
     db.commit()
-    return new_b
+    return old
 
 
 def make_tools(db, workspace_id: int, created: list):
