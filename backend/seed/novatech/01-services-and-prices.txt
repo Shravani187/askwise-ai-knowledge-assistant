@@ -27,5 +27,10 @@ Data Analytics Dashboard:
 - Delivery: 10 working days
 - Includes data cleaning, interactive charts and Power BI dashboard.
 
+Starter Business Package (bundle):
+- Includes: Landing Page Design + Business Website + AI Customer Support Chatbot
+- Bundle Price: Rs 64,500 (before GST) — saves Rs 3,500 versus individual pricing
+- Delivery: as per individual service timelines
+
 Digital marketing and social media management are unavailable.
 Mobile application development is unavailable.
