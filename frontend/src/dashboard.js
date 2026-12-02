@@ -68,16 +68,26 @@ async function refresh() {
 
 async function loadDocs() {
   const docs = await api.req('/api/documents')
-  $('#docs').innerHTML = docs.length ? docs.map((d) => `<tr><td>${escapeHtml(d.filename)}</td><td>${d.kind}</td><td>${d.chunks}</td><td>${fmt(d.created)}</td>
-    <td><button class="link danger" data-del="${d.id}" aria-label="Delete ${escapeHtml(d.filename)}">Delete</button></td></tr>`).join('')
+  const isDemo = ws && ws.slug === 'bloom-dental'
+  $('#docs').innerHTML = docs.length ? docs.map((d) => `<tr>
+    <td>${escapeHtml(d.filename)}</td>
+    <td>${d.kind}</td>
+    <td>${d.chunks}</td>
+    <td>${fmt(d.created)}</td>
+    <td>${isDemo ? '<span class="muted">read-only</span>' : `<button class="link danger" data-del="${d.id}" aria-label="Delete ${escapeHtml(d.filename)}">Delete</button>`}</td>
+  </tr>`).join('')
     : '<tr><td colspan="5" class="empty">No documents yet. Upload a price list or FAQ to get started.</td></tr>'
 }
 
 $('#docs').onclick = async (e) => {
   const id = e.target.dataset.del
   if (!id || !confirm('Delete this document from the knowledge base?')) return
-  await api.req(`/api/documents/${id}`, { method: 'DELETE' })
-  await Promise.all([loadDocs(), refresh()])
+  try {
+    await api.req(`/api/documents/${id}`, { method: 'DELETE' })
+    await Promise.all([loadDocs(), refresh()])
+  } catch (err) {
+    alert(err.message)
+  }
 }
 
 async function upload(files) {
@@ -97,6 +107,8 @@ async function upload(files) {
   await Promise.all([loadDocs(), refresh()])
 }
 $('#file').onchange = (e) => upload([...e.target.files])
+// A51: Accept DOCX files in file picker
+$('#file').accept = '.txt,.md,.csv,.pdf,.docx,.doc,.png,.jpg,.jpeg'
 const drop = $('#drop')
 drop.ondragover = (e) => (e.preventDefault(), drop.classList.add('over'))
 drop.ondragleave = () => drop.classList.remove('over')
@@ -104,21 +116,83 @@ drop.ondrop = (e) => (e.preventDefault(), drop.classList.remove('over'), upload(
 
 async function loadBookings() {
   const rows = await api.req('/api/bookings')
-  $('#bookings').innerHTML = rows.length ? rows.map((b) => `<tr><td>${fmt(b.start)}</td><td>${escapeHtml(b.service)}</td><td>${escapeHtml(b.name)}</td><td>${escapeHtml(b.contact)}</td></tr>`).join('')
-    : '<tr><td colspan="4" class="empty">No bookings yet. Try booking through the test assistant.</td></tr>'
+  $('#bookings').innerHTML = rows.length ? rows.map((b) => `<tr>
+    <td>${escapeHtml(b.reference || '-')}</td>
+    <td>${fmt(b.start)}</td>
+    <td>${escapeHtml(b.service)}</td>
+    <td>${escapeHtml(b.name)}</td>
+    <td>${escapeHtml(b.contact)}</td>
+    <td><span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td>
+    <td>${b.status === 'confirmed' ? `<button class="link danger" data-cancel="${b.id}" aria-label="Cancel booking for ${escapeHtml(b.name)}">Cancel</button>` : ''}</td>
+  </tr>`).join('')
+    : '<tr><td colspan="7" class="empty">No bookings yet. Try booking through the test assistant.</td></tr>'
+}
+
+$('#bookings').onclick = async (e) => {
+  const id = e.target.dataset.cancel
+  if (!id || !confirm('Cancel this booking?')) return
+  try {
+    await api.req(`/api/bookings/${id}`, { method: 'DELETE' })
+    await loadBookings()
+  } catch (err) {
+    alert(err.message)
+  }
 }
 
 $('#settings').onsubmit = async (e) => {
   e.preventDefault()
   const f = e.target
-  ws = { ...ws, ...(await api.req('/api/workspace', { method: 'PUT', body: { name: f.name.value, greeting: f.greeting.value, profile: f.profile.value } })) }
-  f.querySelector('.ok').textContent = 'Saved.'
-  await refresh()
+  f.querySelector('.ok').textContent = ''
+  f.querySelector('.err').textContent = ''
+  try {
+    ws = { ...ws, ...(await api.req('/api/workspace', { method: 'PUT', body: { name: f.name.value, greeting: f.greeting.value, profile: f.profile.value } })) }
+    f.querySelector('.ok').textContent = 'Saved.'
+    await refresh()
+  } catch (err) {
+    f.querySelector('.err').textContent = err.message
+  }
 }
+
+// Structured booking settings form (A16–A21)
+$('#booking-settings')?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const f = e.target
+  f.querySelector('.ok').textContent = ''
+  f.querySelector('.err').textContent = ''
+  try {
+    const body = {
+      timezone: f.timezone.value,
+      hours_json: f.hours_json.value || null,
+      holidays_json: f.holidays_json.value || null,
+      services_json: f.services_json.value || null,
+      booking_enabled: f.booking_enabled.checked,
+      slot_duration_min: parseInt(f.slot_duration_min.value, 10) || 60,
+      handoff_instructions: f.handoff_instructions.value || null,
+    }
+    ws = { ...ws, ...(await api.req('/api/workspace/settings', { method: 'PUT', body })) }
+    f.querySelector('.ok').textContent = 'Booking settings saved.'
+  } catch (err) {
+    f.querySelector('.err').textContent = err.message
+  }
+})
 
 $('#copy').onclick = async () => {
   await navigator.clipboard.writeText($('#snippet').textContent)
   $('#copy').textContent = 'Copied'
+  setTimeout(() => { if ($('#copy')) $('#copy').textContent = 'Copy snippet' }, 2000)
+}
+
+function populateBookingSettingsForm() {
+  const f = $('#booking-settings')
+  if (!f || !ws || !ws.booking_settings) return
+  const bs = ws.booking_settings
+  f.timezone.value = bs.timezone || 'UTC'
+  f.hours_json.value = bs.hours_json || ''
+  f.holidays_json.value = bs.holidays_json || ''
+  f.services_json.value = bs.services_json || ''
+  f.booking_enabled.checked = bs.booking_enabled !== false
+  f.slot_duration_min.value = bs.slot_duration_min || 60
+  f.handoff_instructions.value = bs.handoff_instructions || ''
 }
 
 async function start() {
@@ -131,12 +205,23 @@ async function start() {
   $('#auth').hidden = true
   $('#shell').hidden = false
   const origin = location.origin
-  $('#snippet').textContent = `<script src="${origin}/widget.js" data-workspace="${ws.slug}" defer></script>`
+  $('#snippet').textContent = `<script src="${origin}/widget.js" data-workspace="${ws.slug}" defer><\/script>`
   $('#public-link').href = $('#public-link').textContent = `${origin}/?assistant=${ws.slug}#demo`
   const f = $('#settings')
   f.name.value = ws.name
   f.greeting.value = ws.greeting
   f.profile.value = ws.profile
+
+  // Show/hide upload controls based on demo status (A11, A22)
+  const isDemo = ws.slug === 'bloom-dental'
+  const uploadArea = $('#drop')
+  if (uploadArea) uploadArea.style.display = isDemo ? 'none' : ''
+  const docErrEl = $('#doc-err')
+  if (docErrEl && isDemo) {
+    docErrEl.textContent = 'The demo workspace is read-only. Create your own workspace to upload documents.'
+  }
+
+  populateBookingSettingsForm()
   await loadDocs()
   view('docs')
 }

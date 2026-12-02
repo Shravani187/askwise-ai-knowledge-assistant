@@ -1,0 +1,20 @@
+Company: NovaTech Solutions
+
+Business Hours:
+- Monday to Friday: 9:00 AM to 6:00 PM
+- Saturday: 10:00 AM to 2:00 PM
+- Sunday: Closed
+- Timezone: Asia/Kolkata
+
+Consultation:
+- Duration: 30 minutes
+- Fee: Free
+- Appointments must occur during business hours.
+
+Contact:
+- Email: support@novatech.example
+- Location: Navi Mumbai, Maharashtra, India
+
+Holidays (closed):
+- December 25, 2026
+- January 1, 2027

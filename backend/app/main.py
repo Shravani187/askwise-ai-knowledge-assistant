@@ -1,3 +1,5 @@
+import hashlib
+import json
 import re
 from datetime import date, datetime
 import time
@@ -15,11 +17,11 @@ from sqlalchemy.orm import Session
 
 from . import agent, memory, vectors
 from .auth import current_workspace, hash_password, token_for, verify_password
-from .booking import book, free_slots
+from .booking import book, cancel_booking, free_slots, reschedule_booking
 from .config import settings
 from . import llm
 from .db import Booking, ChatSession, Document, SessionLocal, Workspace, get_db, init_db
-from .ingest import IngestError, ingest, kind_of
+from .ingest import IngestError, content_hash, ingest, kind_of, safe_filename
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = ROOT / "seed" / "bloom-dental"
@@ -30,17 +32,36 @@ def seed_demo():
     with SessionLocal() as db:
         if db.scalar(select(Workspace).where(Workspace.slug == "bloom-dental")):
             return
-        ws = Workspace(slug="bloom-dental", name="Bloom Dental Studio (demo)", email=settings.demo_email,
-                       password_hash=hash_password(settings.demo_password),
-                       greeting="Hi! I'm Bloom's assistant. Ask about treatments, prices, insurance or book a visit.",
-                       profile="Fictional demo clinic. Open Mon-Sat 10:00-18:00, closed Sundays. Friendly, plain-English tone. Prices in INR.")
+        ws = Workspace(
+            slug="bloom-dental",
+            name="Bloom Dental Studio (demo)",
+            email=settings.demo_email,
+            password_hash=hash_password(settings.demo_password),
+            greeting="Hi! I'm Bloom's assistant. Ask about treatments, prices, insurance or book a visit.",
+            profile="Fictional demo clinic. Open Mon-Sat 10:00-18:00, closed Sundays. Friendly, plain-English tone. Prices in INR.",
+            timezone="Asia/Kolkata",
+            hours_json=json.dumps({
+                "mon": {"open": "10:00", "close": "18:00"},
+                "tue": {"open": "10:00", "close": "18:00"},
+                "wed": {"open": "10:00", "close": "18:00"},
+                "thu": {"open": "10:00", "close": "18:00"},
+                "fri": {"open": "10:00", "close": "18:00"},
+                "sat": {"open": "10:00", "close": "18:00"},
+            }),
+        )
         db.add(ws)
         db.commit()
         for f in sorted(SEED.glob("*.md")):
-            doc = Document(workspace_id=ws.id, filename=f.name, kind="text")
+            data = f.read_bytes()
+            doc = Document(
+                workspace_id=ws.id,
+                filename=f.name,
+                kind="text",
+                content_hash=content_hash(data),
+            )
             db.add(doc)
             db.commit()
-            doc.chunks = ingest(ws.id, doc.id, f.name, f.read_bytes())
+            doc.chunks = ingest(ws.id, doc.id, f.name, data)
             db.commit()
 
 
@@ -53,18 +74,30 @@ async def lifespan(_):
     yield
 
 
-app = FastAPI(title="Askwise API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Askwise API", version="1.1.0", lifespan=lifespan)
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("X-XSS-Protection", "1; mode=block")
     return resp
 
 
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # the widget is embedded on other sites
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
+
+# ---------------------------------------------------------------------------
+# Pydantic schemas
+# ---------------------------------------------------------------------------
 
 class Register(BaseModel):
     name: str = Field(min_length=2, max_length=80)
@@ -83,25 +116,79 @@ class Profile(BaseModel):
     profile: str = Field(max_length=2000)
 
 
+class WorkspaceSettings(BaseModel):
+    """Structured workspace settings for booking engine (A16–A21)."""
+    timezone: str = Field(default="UTC", max_length=60)
+    hours_json: str | None = Field(default=None, description='JSON dict {"mon":{"open":"HH:MM","close":"HH:MM"},...}')
+    holidays_json: str | None = Field(default=None, description='JSON list ["YYYY-MM-DD",...]')
+    services_json: str | None = Field(default=None, description='JSON list [{"name":"...","duration_min":60,"price":"..."},...]')
+    booking_enabled: bool = True
+    slot_duration_min: int = Field(default=60, ge=15, le=480)
+    handoff_instructions: str | None = Field(default=None, max_length=500)
+
+
 class Chat(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     session_id: str | None = Field(default=None, max_length=64)
 
 
+class BookIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    contact: str = Field(min_length=5, max_length=200)
+    service: str = Field(min_length=2, max_length=120)
+    start: datetime
+
+
+class RescheduleIn(BaseModel):
+    new_start: datetime
+
+
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
+
 def writable(ws: Workspace = Depends(current_workspace)) -> Workspace:
-    """The public demo workspace is shared by every visitor, so it is read-only."""
+    """The public demo workspace is shared; it is read-only for all users (A11, A22)."""
     if ws.slug == "bloom-dental":
-        raise HTTPException(403, "The demo workspace is read-only. Create your own free workspace to upload documents.")
+        raise HTTPException(
+            403,
+            "The demo workspace is read-only. Create your own free workspace to upload documents or change settings.",
+        )
     return ws
 
 
-def ws_json(ws: Workspace):
-    return {"id": ws.id, "slug": ws.slug, "name": ws.name, "email": ws.email, "greeting": ws.greeting, "profile": ws.profile}
+def ws_json(ws: Workspace) -> dict:
+    return {
+        "id": ws.id,
+        "slug": ws.slug,
+        "name": ws.name,
+        "email": ws.email,
+        "greeting": ws.greeting,
+        "profile": ws.profile,
+        "booking_settings": {
+            "timezone": ws.timezone,
+            "hours_json": ws.hours_json,
+            "holidays_json": ws.holidays_json,
+            "services_json": ws.services_json,
+            "booking_enabled": ws.booking_enabled,
+            "slot_duration_min": ws.slot_duration_min,
+            "handoff_instructions": ws.handoff_instructions,
+        },
+    }
 
+
+# ---------------------------------------------------------------------------
+# Public endpoints
+# ---------------------------------------------------------------------------
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "llm_error": llm.last_error, "llm": llm.status() if llm.configured() else None, "vector_store": "qdrant-cloud" if settings.qdrant_url else "qdrant-local"}
+    return {
+        "ok": True,
+        "llm_error": llm.last_error,
+        "llm": llm.status() if llm.configured() else None,
+        "vector_store": "qdrant-cloud" if settings.qdrant_url else "qdrant-local",
+    }
 
 
 @app.post("/api/auth/register")
@@ -127,6 +214,10 @@ def login(body: Login, db: Session = Depends(get_db)):
     return {"token": token_for(ws), "workspace": ws_json(ws)}
 
 
+# ---------------------------------------------------------------------------
+# Workspace management
+# ---------------------------------------------------------------------------
+
 @app.get("/api/workspace")
 def get_workspace(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
     count = lambda m: db.scalar(select(func.count()).select_from(m).where(m.workspace_id == ws.id))
@@ -142,58 +233,220 @@ def update_workspace(body: Profile, ws: Workspace = Depends(writable), db: Sessi
     return ws_json(ws)
 
 
+@app.put("/api/workspace/settings")
+def update_workspace_settings(
+    body: WorkspaceSettings,
+    ws: Workspace = Depends(writable),
+    db: Session = Depends(get_db),
+):
+    """Update structured booking settings (A16–A21)."""
+    # Validate JSON fields
+    if body.hours_json is not None:
+        try:
+            json.loads(body.hours_json)
+        except Exception:
+            raise HTTPException(400, "hours_json must be valid JSON.")
+    if body.holidays_json is not None:
+        try:
+            json.loads(body.holidays_json)
+        except Exception:
+            raise HTTPException(400, "holidays_json must be valid JSON.")
+    if body.services_json is not None:
+        try:
+            json.loads(body.services_json)
+        except Exception:
+            raise HTTPException(400, "services_json must be valid JSON.")
+
+    ws = db.merge(ws)
+    ws.timezone = body.timezone
+    ws.hours_json = body.hours_json
+    ws.holidays_json = body.holidays_json
+    ws.services_json = body.services_json
+    ws.booking_enabled = body.booking_enabled
+    ws.slot_duration_min = body.slot_duration_min
+    ws.handoff_instructions = body.handoff_instructions
+    db.commit()
+    return ws_json(ws)
+
+
+# ---------------------------------------------------------------------------
+# Documents
+# ---------------------------------------------------------------------------
+
 @app.get("/api/documents")
 def list_documents(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
-    docs = db.scalars(select(Document).where(Document.workspace_id == ws.id).order_by(Document.id.desc()))
-    return [{"id": d.id, "filename": d.filename, "kind": d.kind, "chunks": d.chunks, "created": d.created.isoformat()} for d in docs]
+    docs = db.scalars(
+        select(Document).where(Document.workspace_id == ws.id).order_by(Document.id.desc())
+    )
+    return [
+        {
+            "id": d.id,
+            "filename": d.filename,
+            "kind": d.kind,
+            "chunks": d.chunks,
+            "created": d.created.isoformat(),
+            "content_hash": d.content_hash,
+        }
+        for d in docs
+    ]
 
 
 @app.post("/api/documents")
-async def upload(file: UploadFile = File(...), ws: Workspace = Depends(writable), db: Session = Depends(get_db)):
+async def upload(
+    file: UploadFile = File(...),
+    ws: Workspace = Depends(writable),
+    db: Session = Depends(get_db),
+):
     data = await file.read()
+
+    # File size check (A48, A54)
     if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"Files must be under {settings.max_upload_mb:g} MB on the free demo.")
-    if db.scalar(select(func.count()).select_from(Document).where(Document.workspace_id == ws.id)) >= settings.max_docs_per_workspace:
-        raise HTTPException(400, f"The demo allows {settings.max_docs_per_workspace} documents per workspace. Delete one first.")
-    name = Path(file.filename or "upload.txt").name[:200]
+        raise HTTPException(
+            413,
+            f"File must be under {settings.max_upload_mb:g} MB. This file is {len(data) / 1024 / 1024:.1f} MB.",
+        )
+
+    # Empty file check
+    if not data:
+        raise HTTPException(400, "The uploaded file is empty.")
+
+    # Document count limit
+    doc_count = db.scalar(
+        select(func.count()).select_from(Document).where(Document.workspace_id == ws.id)
+    )
+    if doc_count >= settings.max_docs_per_workspace:
+        raise HTTPException(
+            400,
+            f"Maximum {settings.max_docs_per_workspace} documents per workspace. Delete one first.",
+        )
+
+    # Safe filename (A54)
+    name = safe_filename(file.filename or "upload.txt")
+
+    # Content hash for duplicate detection (A47)
+    chash = content_hash(data)
+    existing = db.scalar(
+        select(Document).where(
+            Document.workspace_id == ws.id,
+            Document.content_hash == chash,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            409,
+            f"This file's content is identical to '{existing.filename}' already in your knowledge base. "
+            "Delete the existing document first if you want to replace it.",
+        )
+
+    doc = None
     try:
         kind = kind_of(name)
-        doc = Document(workspace_id=ws.id, filename=name, kind=kind)
+        doc = Document(workspace_id=ws.id, filename=name, kind=kind, content_hash=chash)
         db.add(doc)
         db.commit()
         doc.chunks = ingest(ws.id, doc.id, name, data)
         db.commit()
     except IngestError as e:
-        if "doc" in locals() and doc.id:
+        if doc and doc.id:
             db.delete(doc)
             db.commit()
         raise HTTPException(400, str(e))
-    return {"id": doc.id, "filename": doc.filename, "kind": doc.kind, "chunks": doc.chunks, "created": doc.created.isoformat()}
+
+    return {
+        "id": doc.id,
+        "filename": doc.filename,
+        "kind": doc.kind,
+        "chunks": doc.chunks,
+        "created": doc.created.isoformat(),
+        "content_hash": doc.content_hash,
+    }
 
 
 @app.delete("/api/documents/{doc_id}")
-def delete_document(doc_id: int, ws: Workspace = Depends(writable), db: Session = Depends(get_db)):
+def delete_document(
+    doc_id: int,
+    ws: Workspace = Depends(writable),
+    db: Session = Depends(get_db),
+):
     doc = db.get(Document, doc_id)
     if not doc or doc.workspace_id != ws.id:
         raise HTTPException(404, "Document not found.")
     vectors.delete_doc(ws.id, doc.id)
+    # Invalidate LLM cache entries that may reference this workspace (A42)
+    llm.cache.data.clear()
     db.delete(doc)
     db.commit()
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# Bookings (authenticated — owner view)
+# ---------------------------------------------------------------------------
+
 @app.get("/api/bookings")
 def list_bookings(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Booking).where(Booking.workspace_id == ws.id).order_by(Booking.start))
-    return [{"id": b.id, "name": b.name, "contact": b.contact, "service": b.service, "start": b.start.isoformat()} for b in rows]
+    rows = db.scalars(
+        select(Booking).where(Booking.workspace_id == ws.id).order_by(Booking.start)
+    )
+    return [
+        {
+            "id": b.id,
+            "reference": b.reference,
+            "name": b.name,
+            "contact": b.contact,
+            "service": b.service,
+            "start": b.start.isoformat(),
+            "status": b.status,
+        }
+        for b in rows
+    ]
 
+
+@app.delete("/api/bookings/{booking_id}")
+def cancel_booking_endpoint(
+    booking_id: int,
+    ws: Workspace = Depends(current_workspace),
+    db: Session = Depends(get_db),
+):
+    """Cancel a booking (A13)."""
+    try:
+        b = cancel_booking(db, ws.id, booking_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True, "id": b.id, "status": b.status}
+
+
+@app.put("/api/bookings/{booking_id}/reschedule")
+def reschedule_booking_endpoint(
+    booking_id: int,
+    body: RescheduleIn,
+    ws: Workspace = Depends(current_workspace),
+    db: Session = Depends(get_db),
+):
+    """Reschedule a booking to a new time (A13, A36)."""
+    try:
+        b = reschedule_booking(db, ws.id, booking_id, body.new_start)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return {
+        "id": b.id,
+        "reference": b.reference,
+        "service": b.service,
+        "start": b.start.isoformat(),
+        "status": b.status,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
 
 _hits: dict[str, deque] = defaultdict(deque)
 
 
 def rate_limit(request: Request):
-    """shortcut: in-memory per-IP limit, resets on restart and isn't shared across instances; use Redis if scaled out."""
-    ip, now = request.client.host if request.client else "?", time.time()
+    ip = request.client.host if request.client else "?"
+    now = time.time()
     q = _hits[ip]
     while q and now - q[0] > 60:
         q.popleft()
@@ -202,40 +455,55 @@ def rate_limit(request: Request):
     q.append(now)
 
 
-@app.get("/api/public/{slug}")
-def public_info(slug: str, db: Session = Depends(get_db)):
-    ws = db.scalar(select(Workspace).where(Workspace.slug == slug))
-    if not ws:
-        raise HTTPException(404, "Assistant not found.")
-    return {"name": ws.name, "greeting": ws.greeting, "ai": llm.configured()}
+# ---------------------------------------------------------------------------
+# Public chatbot endpoints
+# ---------------------------------------------------------------------------
 
-
-class BookIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    contact: str = Field(min_length=5, max_length=200)
-    service: str = Field(min_length=2, max_length=120)
-    start: datetime
-
-
-def _ws_or_404(db, slug):
+def _ws_or_404(db, slug: str) -> Workspace:
     ws = db.scalar(select(Workspace).where(Workspace.slug == slug))
     if not ws:
         raise HTTPException(404, "Assistant not found.")
     return ws
 
 
+@app.get("/api/public/{slug}")
+def public_info(slug: str, db: Session = Depends(get_db)):
+    ws = _ws_or_404(db, slug)
+    return {
+        "name": ws.name,
+        "greeting": ws.greeting,
+        "ai": llm.configured(),
+        "booking_enabled": ws.booking_enabled,
+    }
+
+
 @app.get("/api/slots/{slug}")
 def slots(slug: str, day: date, db: Session = Depends(get_db)):
-    return {"day": day.isoformat(), "slots": free_slots(db, _ws_or_404(db, slug).id, day)}
+    ws = _ws_or_404(db, slug)
+    return {"day": day.isoformat(), "slots": free_slots(db, ws.id, day)}
 
 
 @app.post("/api/book/{slug}", dependencies=[Depends(rate_limit)])
 def book_direct(slug: str, body: BookIn, db: Session = Depends(get_db)):
+    ws = _ws_or_404(db, slug)
     try:
-        b = book(db, _ws_or_404(db, slug).id, body.name, body.contact, body.service, body.start.replace(tzinfo=None, second=0, microsecond=0))
+        b = book(
+            db,
+            ws.id,
+            body.name,
+            body.contact,
+            body.service,
+            body.start.replace(tzinfo=None, second=0, microsecond=0),
+        )
     except ValueError as e:
         raise HTTPException(409, str(e))
-    return {"id": b.id, "service": b.service, "start": b.start.isoformat(), "name": b.name}
+    return {
+        "id": b.id,
+        "reference": b.reference,
+        "service": b.service,
+        "start": b.start.isoformat(),
+        "name": b.name,
+    }
 
 
 @app.post("/api/chat/{slug}", dependencies=[Depends(rate_limit)])

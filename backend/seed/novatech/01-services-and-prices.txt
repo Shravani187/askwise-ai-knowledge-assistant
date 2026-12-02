@@ -1,0 +1,31 @@
+Company: NovaTech Solutions
+Currency: INR
+All prices listed below exclude GST.
+
+Landing Page Design:
+- Price: Rs 8,000
+- Delivery: 5 working days
+- Includes responsive design, contact form and basic SEO.
+
+Business Website:
+- Price: Rs 25,000
+- Delivery: 15 working days
+- Includes up to five pages, responsive design and CMS.
+
+E-commerce Website:
+- Price: Rs 60,000
+- Delivery: 30 working days
+- Includes up to 100 products, payment gateway and inventory management.
+
+AI Customer Support Chatbot:
+- Price: Rs 35,000
+- Delivery: 14 working days
+- Includes document-based answers, citations and website integration.
+
+Data Analytics Dashboard:
+- Price: Rs 20,000
+- Delivery: 10 working days
+- Includes data cleaning, interactive charts and Power BI dashboard.
+
+Digital marketing and social media management are unavailable.
+Mobile application development is unavailable.

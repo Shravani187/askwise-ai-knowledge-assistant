@@ -1,0 +1,21 @@
+Company: NovaTech Solutions — FAQ and Support
+
+Support and Revisions:
+- All projects include 30 days of free bug-fixing support after delivery.
+- Two design revisions are included in every project.
+- Additional revisions cost Rs 1,500 each.
+- Customer receives full ownership of source code after final payment.
+
+Hosting:
+- Hosting is not included in project prices.
+- Annual website hosting starts at Rs 3,000.
+
+International Customers:
+- International customers are supported.
+- Payments accepted in INR.
+
+Services Not Available:
+- Mobile application development is unavailable.
+- Digital marketing and social media management are unavailable.
+
+Synthetic Test Reference: NOVA-4829-BLUE

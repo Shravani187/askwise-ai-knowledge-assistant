@@ -41,17 +41,28 @@
 
       <section data-panel="docs">
         <h1>Knowledge base</h1>
-        <label class="drop" id="drop"><input type="file" id="file" accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp" multiple hidden>
-          <strong>Drop files here or click to upload</strong><span>PDF, Markdown, text or CSV · up to 2 MB each</span></label>
+        <label class="drop" id="drop">
+          <!-- A51: Accept DOCX in file picker -->
+          <input type="file" id="file" accept=".pdf,.txt,.md,.csv,.docx,.png,.jpg,.jpeg" multiple hidden>
+          <strong>Drop files here or click to upload</strong>
+          <span>PDF, DOCX, Markdown, TXT or CSV · up to 2 MB each</span>
+        </label>
         <p class="err" id="doc-err" role="alert"></p>
-        <table class="table"><thead><tr><th>File</th><th>Type</th><th>Passages</th><th>Added</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="docs"></tbody></table>
+        <table class="table">
+          <thead><tr><th>File</th><th>Type</th><th>Passages</th><th>Added</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="docs"></tbody>
+        </table>
       </section>
 
       <section data-panel="test" hidden><h1>Test your assistant</h1><div class="test-chat" id="test-chat"></div></section>
 
       <section data-panel="bookings" hidden>
         <h1>Bookings</h1>
-        <table class="table"><thead><tr><th>When</th><th>Service</th><th>Name</th><th>Contact</th></tr></thead><tbody id="bookings"></tbody></table>
+        <!-- A13, A15: Reference column, status badge, cancel button -->
+        <table class="table">
+          <thead><tr><th>Ref</th><th>When</th><th>Service</th><th>Name</th><th>Contact</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="bookings"></tbody>
+        </table>
       </section>
 
       <section data-panel="embed" hidden>
@@ -67,8 +78,54 @@
         <form id="settings" class="settings">
           <label>Business name<input name="name" required minlength="2" maxlength="80"></label>
           <label>Greeting<input name="greeting" maxlength="300"></label>
-          <label>Notes for the assistant <small>(tone, opening hours, what to escalate)</small><textarea name="profile" rows="6" maxlength="2000"></textarea></label>
-          <button class="btn">Save</button><p class="ok" role="status"></p>
+          <label>Notes for the assistant <small>(tone, what to escalate — booking hours are set below)</small>
+            <textarea name="profile" rows="5" maxlength="2000"></textarea>
+          </label>
+          <button class="btn">Save assistant settings</button>
+          <p class="ok" role="status"></p>
+          <p class="err" role="alert"></p>
+        </form>
+
+        <!-- A16–A21: Structured booking settings -->
+        <hr>
+        <h2>Booking settings</h2>
+        <form id="booking-settings" class="settings">
+          <label>Timezone <small>(e.g. Asia/Kolkata, Europe/London)</small>
+            <input name="timezone" maxlength="60" placeholder="UTC"></label>
+
+          <label>Business hours (JSON)
+            <small>Format: <code>{"mon":{"open":"10:00","close":"18:00"},"tue":{…}}</code> — omit a day to mark it closed</small>
+            <textarea name="hours_json" rows="6" maxlength="2000"
+              placeholder='{"mon":{"open":"10:00","close":"18:00"},"tue":{"open":"10:00","close":"18:00"},"wed":{"open":"10:00","close":"18:00"},"thu":{"open":"10:00","close":"18:00"},"fri":{"open":"10:00","close":"18:00"},"sat":{"open":"10:00","close":"14:00"}}'></textarea>
+          </label>
+
+          <label>Holidays (JSON list of YYYY-MM-DD)
+            <small>e.g. <code>["2026-12-25","2027-01-01"]</code></small>
+            <textarea name="holidays_json" rows="2" maxlength="2000" placeholder='["2026-12-25","2027-01-01"]'></textarea>
+          </label>
+
+          <label>Service catalog (JSON, optional)
+            <small>If set, only listed services can be booked. Format: <code>[{"name":"Consultation","duration_min":30,"price":"Free"}]</code></small>
+            <textarea name="services_json" rows="4" maxlength="3000"
+              placeholder='[{"name":"Consultation","duration_min":30,"price":"Free"},{"name":"Support Call","duration_min":60,"price":"₹1,000"}]'></textarea>
+          </label>
+
+          <label>Default slot duration (minutes)
+            <input name="slot_duration_min" type="number" min="15" max="480" value="60"></label>
+
+          <label class="checkbox-label">
+            <input name="booking_enabled" type="checkbox" checked>
+            Booking enabled (uncheck to disable all online booking)
+          </label>
+
+          <label>Human handoff message <small>(shown when a customer asks to speak to a person — leave blank if not configured)</small>
+            <textarea name="handoff_instructions" rows="2" maxlength="500"
+              placeholder="To speak with our team, please call +91 90000 00000 or email hello@example.com."></textarea>
+          </label>
+
+          <button class="btn">Save booking settings</button>
+          <p class="ok" role="status"></p>
+          <p class="err" role="alert"></p>
         </form>
       </section>
     </main>
