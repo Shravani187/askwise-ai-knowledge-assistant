@@ -130,10 +130,9 @@ for name, fn in [("health + model", health), ("static pages + widget", pages), (
 for ok, name, detail in results:
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
 print(f"\n{sum(r[0] for r in results)}/{len(results)} passed against {BASE}")
-sys.exit(0 if all(r[0] for r in results) else 1)
-
-
 h = c.get("/api/health").json()["llm"] or {}
 for m, st in h.get("models", {}).items():
     print(f"      {m}: calls={st['calls']} rate_limited={st['rate_limited']} tools={st['tools']} json={st['json']} remaining_tokens={st['remaining_tokens']}")
 print(f"      cache: {h.get('cache')}")
+
+sys.exit(0 if all(r[0] for r in results) else 1)
