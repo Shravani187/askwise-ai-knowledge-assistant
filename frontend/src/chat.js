@@ -88,19 +88,20 @@ export function mountChat(root, { api, slug, suggestions = SUGGESTIONS, title = 
     // Load available days and populate the day selector
     const daySelect = f.day
     let loadedDays = []
-    try {
-      // Try to load slots for the next several days to find open ones
-      for (const d of candidates) {
-        const dayStr = iso(d)
-        try {
-          const { slots } = await api.req(`/api/slots/${slug}?day=${dayStr}`)
-          if (slots && slots.length > 0) {
-            loadedDays.push({ d, dayStr, slots })
-            if (loadedDays.length >= 10) break
-          }
-        } catch (_) { /* skip */ }
-      }
-    } catch (_) { /* ignore */ }
+    // Fetch all candidate days in parallel (sequential requests left the form empty for seconds on a slow host)
+    const submit = f.querySelector('button[type=submit]')
+    submit.disabled = true
+    daySelect.innerHTML = '<option value="">Loading available days…</option>'
+    f.time.innerHTML = '<option value="">Loading times…</option>'
+    const found = await Promise.all(candidates.map(async (d) => {
+      const dayStr = iso(d)
+      try {
+        const { slots } = await api.req(`/api/slots/${slug}?day=${dayStr}`)
+        return slots && slots.length ? { d, dayStr, slots } : null
+      } catch (_) { return null }
+    }))
+    loadedDays = found.filter(Boolean).slice(0, 10)
+    submit.disabled = loadedDays.length === 0
 
     if (loadedDays.length === 0) {
       daySelect.innerHTML = '<option value="">No available days</option>'
@@ -234,7 +235,7 @@ export function mountChat(root, { api, slug, suggestions = SUGGESTIONS, title = 
 
   api.req(`/api/public/${slug}`).then((info) => {
     root.querySelector('.aw-title').textContent = info.name
-    add('bot', renderAnswer(info.greeting))
+    log.prepend(add('bot', renderAnswer(info.greeting))) // keep the greeting first even if the user typed before it loaded
     if (!info.ai) {
       root.querySelector('.aw-status').textContent = 'Demo mode · shows cited excerpts (AI key not configured)'
     }
