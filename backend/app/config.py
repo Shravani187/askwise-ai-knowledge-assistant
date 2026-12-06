@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     max_upload_mb: float = 2
     max_docs_per_workspace: int = 12
     chat_rate_per_min: int = 20
+    auth_rate_per_min: int = 10  # login/register attempts per IP per minute
     retrieve_k: int = 6
     context_char_budget: int = 9000
 

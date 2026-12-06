@@ -1,5 +1,7 @@
 import hashlib
 import json
+
+import pytz
 import re
 from datetime import date, datetime
 import time
@@ -77,6 +79,10 @@ async def lifespan(_):
 app = FastAPI(title="Askwise API", version="1.1.0", lifespan=lifespan)
 
 
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+       "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     resp = await call_next(request)
@@ -84,6 +90,9 @@ async def security_headers(request, call_next):
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("X-XSS-Protection", "1; mode=block")
+    resp.headers.setdefault("Content-Security-Policy", CSP)
+    if request.url.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 
@@ -143,9 +152,71 @@ class RescheduleIn(BaseModel):
     new_start: datetime
 
 
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _json_field(raw: str | None, name: str, kind: type):
+    if raw is None:
+        return None
+    try:
+        v = json.loads(raw)
+    except Exception:
+        raise HTTPException(400, f"{name} must be valid JSON.")
+    if not isinstance(v, kind):
+        raise HTTPException(400, f"{name} must be a JSON {'object' if kind is dict else 'list'}.")
+    return v
+
+
+def validate_settings(body: "WorkspaceSettings"):
+    if body.timezone not in pytz.all_timezones_set:
+        raise HTTPException(400, f"Unknown timezone '{body.timezone}'. Use an IANA name such as Asia/Kolkata or Europe/London.")
+    for day, h in (_json_field(body.hours_json, "hours_json", dict) or {}).items():
+        if day not in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            raise HTTPException(400, f"hours_json: unknown day '{day}'. Use mon, tue, wed, thu, fri, sat, sun.")
+        if h is None:
+            continue
+        if not isinstance(h, dict) or not all(isinstance(h.get(k), str) and _HHMM.match(h[k]) for k in ("open", "close")):
+            raise HTTPException(400, f"hours_json: {day} needs open and close times as HH:MM (24-hour), or null when closed.")
+        if h["open"] >= h["close"]:
+            raise HTTPException(400, f"hours_json: on {day} the opening time must be before the closing time.")
+    for d in _json_field(body.holidays_json, "holidays_json", list) or []:
+        try:
+            date.fromisoformat(d)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"holidays_json: '{d}' is not a YYYY-MM-DD date.")
+    for svc in _json_field(body.services_json, "services_json", list) or []:
+        if not isinstance(svc, dict) or not str(svc.get("name") or "").strip():
+            raise HTTPException(400, "services_json: every service needs a name.")
+        dur = svc.get("duration_min", body.slot_duration_min)
+        if not isinstance(dur, int) or not 15 <= dur <= 480:
+            raise HTTPException(400, f"services_json: duration_min for '{svc['name']}' must be a whole number of minutes from 15 to 480.")
+
+
 # ---------------------------------------------------------------------------
 # Auth helpers
 # ---------------------------------------------------------------------------
+
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+def _throttle(request: Request, bucket: str, limit: int, msg: str):
+    """Sliding one-minute window per client IP and bucket (in-memory, single instance)."""
+    q = _hits[f"{bucket}:{request.client.host if request.client else '?'}"]
+    now = time.time()
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(429, msg)
+    q.append(now)
+
+
+def rate_limit(request: Request):
+    _throttle(request, "chat", settings.chat_rate_per_min, "You're sending messages quickly. Please wait a minute.")
+
+
+def auth_rate_limit(request: Request):
+    _throttle(request, "auth", settings.auth_rate_per_min, "Too many sign-in attempts. Please wait a minute and try again.")
+
 
 def writable(ws: Workspace = Depends(current_workspace)) -> Workspace:
     """The public demo workspace is shared; it is read-only for all users (A11, A22)."""
@@ -191,24 +262,28 @@ def health():
     }
 
 
-@app.post("/api/auth/register")
+def _by_email(db, email: str):
+    return db.scalar(select(Workspace).where(func.lower(Workspace.email) == email.strip().lower()))
+
+
+@app.post("/api/auth/register", dependencies=[Depends(auth_rate_limit)])
 def register(body: Register, db: Session = Depends(get_db)):
-    if db.scalar(select(Workspace).where(Workspace.email == body.email)):
+    if _by_email(db, body.email):
         raise HTTPException(409, "An account with this email already exists.")
     base = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-")[:40] or "workspace"
     slug, n = base, 1
     while db.scalar(select(Workspace).where(Workspace.slug == slug)):
         n += 1
         slug = f"{base}-{n}"
-    ws = Workspace(slug=slug, name=body.name, email=body.email, password_hash=hash_password(body.password))
+    ws = Workspace(slug=slug, name=body.name, email=body.email.strip().lower(), password_hash=hash_password(body.password))
     db.add(ws)
     db.commit()
     return {"token": token_for(ws), "workspace": ws_json(ws)}
 
 
-@app.post("/api/auth/login")
+@app.post("/api/auth/login", dependencies=[Depends(auth_rate_limit)])
 def login(body: Login, db: Session = Depends(get_db)):
-    ws = db.scalar(select(Workspace).where(Workspace.email == body.email))
+    ws = _by_email(db, body.email)
     if not ws or not verify_password(body.password, ws.password_hash):
         raise HTTPException(401, "Wrong email or password.")
     return {"token": token_for(ws), "workspace": ws_json(ws)}
@@ -222,7 +297,8 @@ def login(body: Login, db: Session = Depends(get_db)):
 def get_workspace(ws: Workspace = Depends(current_workspace), db: Session = Depends(get_db)):
     count = lambda m: db.scalar(select(func.count()).select_from(m).where(m.workspace_id == ws.id))
     chats = db.scalar(select(func.count()).select_from(ChatSession).where(ChatSession.workspace_id == ws.id))
-    return ws_json(ws) | {"stats": {"documents": count(Document), "bookings": count(Booking), "chats": chats}}
+    active = db.scalar(select(func.count()).select_from(Booking).where(Booking.workspace_id == ws.id, Booking.status != "cancelled"))
+    return ws_json(ws) | {"stats": {"documents": count(Document), "bookings": active, "chats": chats}}
 
 
 @app.put("/api/workspace")
@@ -239,23 +315,9 @@ def update_workspace_settings(
     ws: Workspace = Depends(writable),
     db: Session = Depends(get_db),
 ):
-    """Update structured booking settings (A16–A21)."""
-    # Validate JSON fields
-    if body.hours_json is not None:
-        try:
-            json.loads(body.hours_json)
-        except Exception:
-            raise HTTPException(400, "hours_json must be valid JSON.")
-    if body.holidays_json is not None:
-        try:
-            json.loads(body.holidays_json)
-        except Exception:
-            raise HTTPException(400, "holidays_json must be valid JSON.")
-    if body.services_json is not None:
-        try:
-            json.loads(body.services_json)
-        except Exception:
-            raise HTTPException(400, "services_json must be valid JSON.")
+    """Update structured booking settings (A16–A21). Bad values are rejected here so the public booking
+    endpoints never have to cope with them."""
+    validate_settings(body)
 
     ws = db.merge(ws)
     ws.timezone = body.timezone
@@ -297,14 +359,12 @@ async def upload(
     ws: Workspace = Depends(writable),
     db: Session = Depends(get_db),
 ):
-    data = await file.read()
+    limit = int(settings.max_upload_mb * 1024 * 1024)
+    data = await file.read(limit + 1)  # never hold more than the limit in memory
 
     # File size check (A48, A54)
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(
-            413,
-            f"File must be under {settings.max_upload_mb:g} MB. This file is {len(data) / 1024 / 1024:.1f} MB.",
-        )
+    if len(data) > limit:
+        raise HTTPException(413, f"File must be under {settings.max_upload_mb:g} MB.")
 
     # Empty file check
     if not data:
@@ -405,7 +465,7 @@ def list_bookings(ws: Workspace = Depends(current_workspace), db: Session = Depe
 @app.delete("/api/bookings/{booking_id}")
 def cancel_booking_endpoint(
     booking_id: int,
-    ws: Workspace = Depends(current_workspace),
+    ws: Workspace = Depends(writable),
     db: Session = Depends(get_db),
 ):
     """Cancel a booking (A13)."""
@@ -420,7 +480,7 @@ def cancel_booking_endpoint(
 def reschedule_booking_endpoint(
     booking_id: int,
     body: RescheduleIn,
-    ws: Workspace = Depends(current_workspace),
+    ws: Workspace = Depends(writable),
     db: Session = Depends(get_db),
 ):
     """Reschedule a booking to a new time (A13, A36)."""
@@ -441,18 +501,6 @@ def reschedule_booking_endpoint(
 # Rate limiting
 # ---------------------------------------------------------------------------
 
-_hits: dict[str, deque] = defaultdict(deque)
-
-
-def rate_limit(request: Request):
-    ip = request.client.host if request.client else "?"
-    now = time.time()
-    q = _hits[ip]
-    while q and now - q[0] > 60:
-        q.popleft()
-    if len(q) >= settings.chat_rate_per_min:
-        raise HTTPException(429, "You're sending messages quickly. Please wait a minute.")
-    q.append(now)
 
 
 # ---------------------------------------------------------------------------

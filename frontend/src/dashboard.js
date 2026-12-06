@@ -10,10 +10,12 @@ let mode = 'login'
 
 const fmt = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-function showAuth() {
+function showAuth(message = '') {
   $('#shell').hidden = true
   $('#auth').hidden = false
+  $('#auth-form .err').textContent = message
 }
+window.addEventListener('askwise:signed-out', (e) => showAuth(e.detail || 'Your session has expired. Please log in again.'))
 
 document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {
   mode = b.dataset.tab
@@ -123,7 +125,7 @@ async function loadBookings() {
     <td>${escapeHtml(b.name)}</td>
     <td>${escapeHtml(b.contact)}</td>
     <td><span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span></td>
-    <td>${b.status === 'confirmed' ? `<button class="link danger" data-cancel="${b.id}" aria-label="Cancel booking for ${escapeHtml(b.name)}">Cancel</button>` : ''}</td>
+    <td>${b.status !== 'cancelled' && ws.slug !== 'bloom-dental' ? `<button class="link danger" data-cancel="${b.id}" aria-label="Cancel booking for ${escapeHtml(b.name)}">Cancel</button>` : ''}</td>
   </tr>`).join('')
     : '<tr><td colspan="7" class="empty">No bookings yet. Try booking through the test assistant.</td></tr>'
 }
@@ -199,7 +201,7 @@ async function start() {
   try {
     await refresh()
   } catch (e) {
-    if (e.status === 401) return showAuth()
+    if (e.status === 401) return // the api's signed-out event has already shown the login form
     throw e
   }
   $('#auth').hidden = true

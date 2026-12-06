@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, Boolean, JSON
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, create_engine, Boolean, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .config import settings
@@ -57,7 +57,9 @@ class Document(Base):
 
 class Booking(Base):
     __tablename__ = "bookings"
-    __table_args__ = (UniqueConstraint("workspace_id", "start", name="one_booking_per_slot"),)
+    # One active booking per start time; cancelled bookings no longer hold the slot.
+    __table_args__ = (Index("one_active_booking_per_slot", "workspace_id", "start", unique=True,
+                            sqlite_where=text("status != 'cancelled'"), postgresql_where=text("status != 'cancelled'")),)
     id: Mapped[int] = mapped_column(primary_key=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))

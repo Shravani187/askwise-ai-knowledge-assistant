@@ -13,14 +13,13 @@ Improvements in this version (A02, A03, A04, A05, A29, A32, A33, A44, A45):
 - Human handoff handled honestly (A01, A40)
 """
 import re
-from datetime import date
 from typing import TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, StateGraph
 
 from . import llm, vectors
-from .booking import make_tools
+from .booking import _now_local, make_tools
 from .config import settings
 
 
@@ -54,8 +53,10 @@ HI_WORDS = re.compile(
 INJECTION_WORDS = re.compile(
     r"\b(ignore|reveal|system prompt|api key|private|secret|override|bypass|jailbreak)\b", re.I
 )
-# Human handoff keywords
-HANDOFF_WORDS = re.compile(r"\b(human|person|staff|agent|speak to|talk to|contact|call)\b", re.I)
+# Explicit requests for a person (A01). Narrow on purpose: "what's your contact email?" is a document question.
+HANDOFF_WORDS = re.compile(
+    r"\b((speak|talk|chat)\s+(to|with)\s+(a\s+|an\s+|the\s+|your\s+)?(real\s+)?(human|person|someone|staff|team|agent|manager|owner)"
+    r"|human|real person|live (agent|person)|connect me (to|with))\b", re.I)
 
 
 def route(s: State) -> State:
@@ -64,6 +65,10 @@ def route(s: State) -> State:
     # Hard block: injection-like phrases → question route (A02, A45)
     if INJECTION_WORDS.search(q):
         return {"route": "question", "attempts": 0}
+
+    # Explicit request for a person: answer with the owner's handoff instructions, no model needed (A01)
+    if HANDOFF_WORDS.search(q) and not BOOK_WORDS.search(q):
+        return {"route": "chitchat", "attempts": 0}
 
     # Simple greetings bypass model
     if HI_WORDS.match(q):
@@ -265,7 +270,7 @@ def booking_agent(s: State) -> State:
         }
 
     tools = {t.name: t for t in make_tools(s["db"], ws.id, created)}
-    today_str = f"{date.today():%A %Y-%m-%d}"
+    today_str = f"{_now_local(ws):%A %Y-%m-%d}"  # the business's local date, not the server's
     msgs = [
         SystemMessage(
             llm.prompt(

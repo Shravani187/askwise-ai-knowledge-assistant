@@ -11,6 +11,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: pytest -q
       - run: python -m evals.retrieval_eval
+      - run: python -m evals.audit_eval
   frontend:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }

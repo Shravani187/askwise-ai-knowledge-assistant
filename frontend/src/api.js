@@ -12,6 +12,12 @@ export function createApi(base = '') {
     }
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
+      // A token the server no longer accepts (expired, or the free-tier database was reset): sign out everywhere.
+      if (res.status === 401 && headers.Authorization) {
+        token = ''
+        localStorage.removeItem('askwise_token')
+        window.dispatchEvent(new CustomEvent('askwise:signed-out', { detail: data.detail }))
+      }
       const d = data.detail
       throw Object.assign(new Error(Array.isArray(d) ? d.map((x) => x.msg).join(', ') : d || `Request failed (${res.status})`), { status: res.status })
     }

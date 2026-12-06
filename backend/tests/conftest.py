@@ -5,7 +5,7 @@ import tempfile
 
 _tmp = tempfile.mkdtemp()
 os.environ.update(EMBED_BACKEND="hash", QDRANT_PATH=":memory:", DATABASE_URL=f"sqlite:///{_tmp}/test.db",
-                  SEED_DEMO="true", JWT_SECRET="test", CHAT_RATE_PER_MIN="1000")
+                  SEED_DEMO="true", JWT_SECRET="test", CHAT_RATE_PER_MIN="1000", AUTH_RATE_PER_MIN="1000")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

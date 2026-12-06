@@ -32,5 +32,6 @@ def current_workspace(authorization: str = Header(default=""), db: Session = Dep
         raise HTTPException(401, "Please log in again.")
     ws = db.get(Workspace, wid)
     if not ws:
-        raise HTTPException(401, "Workspace not found.")
+        # e.g. the free-tier SQLite database was reset by a redeploy while this token was still valid
+        raise HTTPException(401, "Your session has expired or this workspace no longer exists. Please log in again.")
     return ws

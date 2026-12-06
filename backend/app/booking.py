@@ -19,6 +19,7 @@ import json
 import random
 import re
 import string
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import pytz
@@ -116,13 +117,34 @@ def _parse_time(t: str) -> tuple[int, int]:
     return int(h), int(m)
 
 
-def free_slots(db, workspace_id: int, day: date, now: datetime | None = None) -> list[str]:
+def _busy(db, ws: Workspace, day: date, exclude_id: int | None = None) -> list[tuple[datetime, datetime]]:
+    """(start, end) of every active booking on the day, using each booking's own service duration."""
+    day_start = datetime(day.year, day.month, day.day)
+    q = select(Booking).where(
+        Booking.workspace_id == ws.id,
+        Booking.start >= day_start,
+        Booking.start < day_start + timedelta(days=1),
+        Booking.status != "cancelled",
+    )
+    if exclude_id is not None:
+        q = q.where(Booking.id != exclude_id)
+    return [(b.start, b.start + timedelta(minutes=_service_duration(ws, b.service))) for b in db.scalars(q)]
+
+
+def _overlaps(start: datetime, minutes: int, busy: list) -> bool:
+    end = start + timedelta(minutes=minutes)
+    return any(start < b_end and b_start < end for b_start, b_end in busy)
+
+
+def free_slots(db, workspace_id: int, day: date, now: datetime | None = None,
+               duration: int | None = None, exclude_id: int | None = None, owner: bool = False) -> list[str]:
     """Return list of free slot strings 'HH:MM' for the day.
 
-    Uses workspace business hours, holidays, existing bookings, duration and 'now' cutoff.
+    Uses workspace business hours, holidays, existing bookings (with their service durations), the
+    requested duration and the 'now' cutoff. Empty when online booking is disabled, except for the owner.
     """
     ws = db.get(Workspace, workspace_id)
-    if ws is None:
+    if ws is None or not (ws.booking_enabled or owner):
         return []
 
     now = now or _now_local(ws)
@@ -132,48 +154,48 @@ def free_slots(db, workspace_id: int, day: date, now: datetime | None = None) ->
         return []
 
     # 2. Day-of-week check
-    dow_key = _DOW[day.weekday()]
-    hours = _ws_hours(ws)
-    day_hours = hours.get(dow_key)
+    day_hours = _ws_hours(ws).get(_DOW[day.weekday()])
     if not day_hours:
         return []
 
     open_h, open_m = _parse_time(day_hours["open"])
     close_h, close_m = _parse_time(day_hours["close"])
-
-    slot_minutes = int(ws.slot_duration_min or 60)
-
-    # 3. Existing bookings for this day
-    day_start = datetime(day.year, day.month, day.day, 0, 0, 0)
-    day_end = datetime(day.year, day.month, day.day, 23, 59, 59)
-    taken_starts = {
-        b.start
-        for b in db.scalars(
-            select(Booking).where(
-                Booking.workspace_id == workspace_id,
-                Booking.start >= day_start,
-                Booking.start <= day_end,
-                Booking.status != "cancelled",
-            )
-        )
-    }
+    step = int(ws.slot_duration_min or 60)
+    length = duration or step
+    busy = _busy(db, ws, day, exclude_id)
 
     slots = []
     current = datetime(day.year, day.month, day.day, open_h, open_m)
     close_dt = datetime(day.year, day.month, day.day, close_h, close_m)
-
-    while current + timedelta(minutes=slot_minutes) <= close_dt:
-        if current not in taken_starts and current > now:
+    while current + timedelta(minutes=length) <= close_dt:
+        if current > now and not _overlaps(current, length, busy):
             slots.append(f"{current.hour:02d}:{current.minute:02d}")
-        current += timedelta(minutes=slot_minutes)
-
+        current += timedelta(minutes=step)
     return slots
 
 
-def _generate_ref() -> str:
-    """Generate a short unique booking reference like BK-X7K2."""
+# shortcut: serialises booking writes within one process (Render free tier runs one instance); needs a DB lock if scaled out
+_write_lock = threading.Lock()
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _generate_ref(db) -> str:
+    """Generate a short booking reference like BK-X7K2 that no other booking uses (A15)."""
     chars = string.ascii_uppercase + string.digits
-    return "BK-" + "".join(random.choices(chars, k=4))
+    while True:
+        ref = "BK-" + "".join(random.choices(chars, k=4))
+        if not db.scalar(select(Booking.id).where(Booking.reference == ref)):
+            return ref
+
+
+def _check_contact(contact: str):
+    """A contact must be a valid email or a phone number with at least 7 digits."""
+    c = contact.strip()
+    if "@" in c:
+        if not _EMAIL.match(c):
+            raise ValueError(f"'{c}' isn't a valid email address.")
+    elif len(re.sub(r"\D", "", c)) < 7:
+        raise ValueError("Please give a valid phone number (at least 7 digits) or email address.")
 
 
 def book(
@@ -239,23 +261,27 @@ def book(
             f"A {duration}-minute appointment starting at {start:%H:%M} would run past our {day_hours['close']} closing time on {start:%A}s."
         )
 
-    # Slot must appear in free_slots (overlap prevention, A43)
-    slot_str = f"{start.hour:02d}:{start.minute:02d}"
-    available = free_slots(db, workspace_id, day, now)
-    if slot_str not in available:
-        raise ValueError(
-            f"{start:%A %d %b at %H:%M} is not available. "
-            f"Next free times: {', '.join(available[:3]) or 'none today'}."
-        )
-
     # Name and contact required
     if not name.strip():
         raise ValueError("Customer name is required.")
     if not contact.strip():
         raise ValueError("Customer contact (phone or email) is required.")
+    _check_contact(contact)
 
-    # Unique booking reference (A15)
-    ref = _generate_ref()
+    with _write_lock:
+        # Slot must be free for the whole service duration (overlap prevention, A43)
+        slot_str = f"{start.hour:02d}:{start.minute:02d}"
+        available = free_slots(db, workspace_id, day, now, duration=duration)
+        if slot_str not in available:
+            raise ValueError(
+                f"{start:%A %d %b at %H:%M} is not available. "
+                f"Next free times: {', '.join(available[:3]) or 'none that day'}."
+            )
+        return _insert(db, workspace_id, name, contact, service_clean, start)
+
+
+def _insert(db, workspace_id, name, contact, service_clean, start) -> Booking:
+    ref = _generate_ref(db)
 
     b = Booking(
         workspace_id=workspace_id,
@@ -337,26 +363,22 @@ def reschedule_booking(
             f"A {duration}-minute appointment at {new_start:%H:%M} would run past closing time {day_hours['close']}."
         )
 
-    # Check the new slot is free (excluding the booking being rescheduled)
-    day_start = datetime(day.year, day.month, day.day, 0, 0, 0)
-    day_end = datetime(day.year, day.month, day.day, 23, 59, 59)
-    conflict = db.scalars(
-        select(Booking).where(
-            Booking.workspace_id == workspace_id,
-            Booking.start == new_start,
-            Booking.status != "cancelled",
-            Booking.id != booking_id,
-        )
-    ).first()
-    if conflict:
-        raise ValueError(
-            f"{new_start:%A %d %b at %H:%M} is already taken. Please choose another time."
-        )
-
-    # Update in-place — keep same id and reference
-    old.start = new_start
-    old.status = "rescheduled"
-    db.commit()
+    with _write_lock:
+        # Same slot grid and overlap rules as book(), ignoring the booking being moved
+        available = free_slots(db, workspace_id, day, now, duration=duration, exclude_id=booking_id, owner=True)
+        if f"{new_start.hour:02d}:{new_start.minute:02d}" not in available:
+            raise ValueError(
+                f"{new_start:%A %d %b at %H:%M} is not available (already taken or not a bookable start time). "
+                f"Free times that day: {', '.join(available[:3]) or 'none'}."
+            )
+        # Update in-place — keep same id and reference
+        old.start = new_start
+        old.status = "rescheduled"
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise ValueError(f"{new_start:%A %d %b at %H:%M} was just taken. Please choose another time.")
     return old
 
 
