@@ -10,7 +10,7 @@ Updated: 2026-12-06. This is the persistent state of the comprehensive audit; re
 ## Baseline (before fixes)
 - HEAD and Render live: 7757e2a.
 - Backend 71/71, frontend 9/9.
-- The new audit scenario file failed 28 of its 71 checks on the unchanged code. Two of those failures were test-data mistakes, now corrected; the rest were real bugs.
+- The new audit scenario file failed 28 of its 71 checks on the unchanged code: 24 real bugs, plus 4 test-side issues (2 test-data mistakes, and 2 semantic-retrieval checks moved to `evals/audit_eval.py`).
 
 ## Fixes (all with regression tests in `backend/tests/test_audit_scenarios.py` unless noted)
 
@@ -35,18 +35,20 @@ Updated: 2026-12-06. This is the persistent state of the comprehensive audit; re
 | F17 | Upload read the whole body before the size check | TC17 | main.py |
 | F18 | Booking references could collide (random, not uniqueness-checked) | TC40 | booking.py |
 
-## Local verification (after fixes)
-- Backend pytest: 140/140.
-- `evals.retrieval_eval`: hit@3 12/12.
-- `evals.audit_eval` (real fastembed): 9/9.
-- Frontend vitest: 11/11. Build OK.
-- Browser end-to-end (`C:\Users\Shravani\projects\capture\askwise-e2e.mjs`, local server plus a widget on an external origin): 26/26.
+## Final state (2026-12-06)
+- Commits: 46cb46f (fixes), 1d2c9a8 (booking-form fix F19). Both CI green and both confirmed live on Render's events page.
+- Also on main: a docs commit with TEST-REPORT, README, the `.doc` picker fix F20, and the browser end-to-end script. Its deploy is recorded below once verified.
+- Local: backend 140/140, retrieval eval 12/12, audit eval 9/9, frontend 11/11, browser end-to-end 26/26.
+- Live: smoke 17/17 and audit 22/22 (on 46cb46f), browser end-to-end 26/26 (on 1d2c9a8).
+- Report: `docs/TEST-REPORT.md`.
 
-## Deployment status
-- Fixes being committed now. See git log and `docs/TEST-REPORT.md` for the final pushed, deployed and live-verified state.
+## Open items (not done)
+- TC52: full contrast audit and before/after screenshots.
+- TC10: live PDF upload.
+- TC24: live combined answer (retrieval is verified).
+- TC44: ambiguous dates and times in chat.
+- TC45: concurrent-reschedule stress test.
+- No server-side token revocation (stateless JWT); in-memory rate limits and booking lock.
 
 ## Next action
-- Push (no force) and check CI.
-- Trigger the Render deploy hook and verify the live commit on the events page.
-- Run the live regression: smoke_live.py, a few real-model TC20–TC28 questions in a synthetic workspace, and e2e against the live URL.
-- Write `docs/TEST-REPORT.md`.
+- None required. Re-run the commands in TEST-REPORT "How to re-run" after any change.

@@ -110,7 +110,7 @@ async function upload(files) {
 }
 $('#file').onchange = (e) => upload([...e.target.files])
 // A51: Accept DOCX files in file picker
-$('#file').accept = '.txt,.md,.csv,.pdf,.docx,.doc,.png,.jpg,.jpeg'
+$('#file').accept = '.txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg' // .doc (legacy Word) is not supported by the backend
 const drop = $('#drop')
 drop.ondragover = (e) => (e.preventDefault(), drop.classList.add('over'))
 drop.ondragleave = () => drop.classList.remove('over')

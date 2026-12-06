@@ -50,7 +50,7 @@ flowchart LR
 | Retrieval | fastembed `BAAI/bge-small-en-v1.5` (runs locally, free), Qdrant (local file mode, or Qdrant Cloud via `QDRANT_URL`) |
 | Frontend | Vanilla JavaScript (ES modules), Sass, Vite, Three.js (3D hero), GSAP ScrollTrigger |
 | Embed | A self-contained widget (`widget.js`, about 4 kB gzipped) rendered in a Shadow DOM so the host site's CSS can't interfere |
-| Quality | pytest (14 tests, including a scripted fake LLM), Vitest, a retrieval eval and GitHub Actions CI |
+| Quality | pytest (140 tests, including a scripted fake LLM), Vitest, two retrieval evals, browser end-to-end checks and GitHub Actions CI ([test report](docs/TEST-REPORT.md)) |
 
 ## Results
 
@@ -75,7 +75,7 @@ uvicorn app.main:app --port 8077
 cd ../frontend && npm install && npm run dev
 ```
 
-Tests: `cd backend && pytest -q`, `python -m evals.retrieval_eval`, and `cd frontend && npm test`.
+Tests: `cd backend && pytest -q`, `python -m evals.retrieval_eval`, `python -m evals.audit_eval`, and `cd frontend && npm test`. Live checks: `python scripts/smoke_live.py <url>` and `python scripts/audit_live.py <url>`. See [docs/TEST-REPORT.md](docs/TEST-REPORT.md).
 
 ### Configuration (environment variables)
 
