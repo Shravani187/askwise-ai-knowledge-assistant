@@ -37,7 +37,8 @@ Updated: 2026-12-06. This is the persistent state of the comprehensive audit; re
 
 ## Final state (2026-12-06)
 - Commits: 46cb46f (fixes), 1d2c9a8 (booking-form fix F19). Both CI green and both confirmed live on Render's events page.
-- Also on main: a docs commit with TEST-REPORT, README, the `.doc` picker fix F20, and the browser end-to-end script. Its deploy is recorded below once verified.
+- 1d44bf0 (TEST-REPORT, README, F20 `.doc` picker fix, browser end-to-end script): CI green; **Render events page: "Deploy live for 1d44bf0"**; live smoke on it 17/17.
+- Later commits only touch these docs.
 - Local: backend 140/140, retrieval eval 12/12, audit eval 9/9, frontend 11/11, browser end-to-end 26/26.
 - Live: smoke 17/17 and audit 22/22 (on 46cb46f), browser end-to-end 26/26 (on 1d2c9a8).
 - Report: `docs/TEST-REPORT.md`.

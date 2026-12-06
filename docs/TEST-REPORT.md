@@ -28,7 +28,7 @@ I reproduced every scenario independently, without relying on Kiro's earlier cla
 | Live smoke | 17/17 |
 | Live audit, real Groq models | 22/22 |
 
-**Deployment.** Render's events page shows **1d2c9a8 live** (deployed after 46cb46f). The final commit, a docs change plus a one-line file-picker fix, was deployed and checked as described in the Deployment section.
+**Deployment.** Render's events page shows **1d44bf0 live** (after 46cb46f and 1d2c9a8). Later commits change only these docs.
 
 This is evidence for the tested scope only. It does not show the app is free of bugs or ready for production.
 
@@ -221,7 +221,7 @@ A12 (document preview) stays **Deferred**. A23 (embed testing) is now **Verified
 - **Free-tier facts** (not failures):
   - SQLite and local Qdrant are wiped on every restart or redeploy. The demo re-seeds itself; users' workspaces and uploads don't persist. Set `DATABASE_URL` and `QDRANT_URL` to persist them.
   - The instance sleeps when idle, so the first request after sleep is slow.
-- **Final docs commit:** this report, the README and checkpoint updates, and the one-line `.doc` picker fix were deployed in the same way. See the checkpoint for the verified live commit.
+- **Final deploy:** 1d44bf0 (this report, README and checkpoint updates, and the one-line `.doc` picker fix). CI passed, the events page shows "Deploy live for 1d44bf0", the new dashboard bundle is served, and live smoke on it passed 17/17. Later commits change only these docs.
 
 ## Test data and clean-up
 
